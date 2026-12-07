@@ -20,6 +20,8 @@ dht11 = DHT11(Pin(dht11_pin))
 lcd = GpioLcd(rs_pin=Pin(27), enable_pin=Pin(25),
               d4_pin=Pin(33), d5_pin=Pin(32), d6_pin=Pin(21), d7_pin=Pin(22),
               num_lines=4, num_columns=20)
+lcd.putstr('test program')
+sleep(5)
 
 i2c_port = 0  # The I2C port number, and thus pins[cite: 2]
 i2c = I2C(i2c_port)
@@ -44,6 +46,8 @@ haptisk_motor_pin = 14
 haptisk_motor = Pin(haptisk_motor_pin, Pin.OUT)
 
 ultralyd = HCSR04(trigger_pin = 15, echo_pin = 34)
+sleep(3)
+lcd.clear()
 
 #######################################################
 # KONFIGURATION AF GPS
@@ -81,6 +85,11 @@ while True:
         #Measures temperature via the dht11 sensor
         dht11.measure()
         dht11_data = {"temperature": dht11.temperature()}
+        print('Temperatur: %3d °C' % temp)
+
+        lcd.clear()
+        lcd.move_to(0, 0)
+        lcd.putstr("Temp:", dht11_data["temperature"], "°C", "Battery:", battery_percentage, "%")
       
         imu_data = imu.get_values()
         # store telemetry in dictionary
@@ -97,9 +106,6 @@ while True:
                      "gyroscope_y": imu_data["gyroscope y"],
                      "gyroscope_z": imu_data["gyroscope z"],
                      }
-        lcd.clear()
-        lcd.move_to(0, 0)
-        lcd.putstr("Temp:", dht11_data["temperature"], "°C", "Battery:", battery_percentage, "%")
         lcd.move_to(0, 1)
         lcd.putstr("Fart xyz:", imu_data["acceleration y"], imu_data["acceleration y"], imu_data["acceleration z"], "m/s")
         
@@ -113,6 +119,19 @@ while True:
             telemetry["compas course"] = gps.get_course()
         lcd.move_to(0, 2)
         lcd.putstr("retning:", gps.get_course() 
+        distance = ultralyd.distance_cm()
+      
+        print(f'{distance} m')
+        current = ina219.get_current()  # Get the current value
+        print(str(current) + " mA")
+        bremselys.on()
+        haptisk_motor.on()
+        sleep(1)
+        bremselys.off()
+        haptisk_motor.off()
+        sleep(1)
+        lcd.clear()
+      
         client.send_telemetry(telemetry) #Sending telemetry  
         sleep(1)                          # send telemetry once every second
     except KeyboardInterrupt:
