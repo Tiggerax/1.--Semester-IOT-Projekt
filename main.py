@@ -34,6 +34,9 @@ def get_battery_percentage(voltage):
     percentage = ((voltage - 3.0) / 1.2) * 100
     return round(max(0, min(100, percentage)), 1) #round funktionen returnere en float til nærmeste angivet decimal altså round(number, digits), hvor round(percentage, 1)
 
+battery_voltage = ina219.get_bus_voltage() #ina219 læser batteriets voltage
+battery_percentage = get_battery_percentage(battery_voltage)
+
 bremselys_pin = 12
 bremselys = Pin(bremselys_pin, Pin.OUT)
 
