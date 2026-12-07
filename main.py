@@ -101,7 +101,6 @@ while True:
         lat_lon = get_lat_lon()
         # Only sending GPS data if there is valid latitude and longitude 
         print(lat_lon)
-        # Only sending GPS data if there is valid latitude and longitude 
         if lat_lon:
             telemetry["latitude"] = lat_lon[0]
             telemetry["longitude"] = lat_lon[1]
