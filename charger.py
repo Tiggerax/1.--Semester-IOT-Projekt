@@ -108,7 +108,7 @@ while True: #kører programmet i et loop indtil det stoppes. Nødvendigt for at 
     if ticks_ms() - lcd_start_time >= lcd_update_tid:
         lcd_start_time = ticks_ms()
         
-        if status: #Hvis status er grøn energi = True, se bilag 1
+        if status: 
             lcd.clear()
             lcd.move_to(0, 0)
             lcd.putstr(f'CO2: {co2} pr. g/kWh.')
@@ -123,7 +123,7 @@ while True: #kører programmet i et loop indtil det stoppes. Nødvendigt for at 
             neop[0] = (0,100,0)
             neop.write()
             relay.value(1) #relæ tændt
-        else: #Hvis der ikke er grøn energi = False, se bilag 2
+        else: 
             lcd.clear()
             lcd.move_to(0, 0)
             lcd.putstr(f'CO2: {co2} pr. g/kWh.')
