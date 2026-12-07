@@ -7,10 +7,6 @@ import gc #gør at man kan hente garbage collect, som frigiver ubrugt hukommelse
 
 #######################################################
 # KONFIGURATION
-# Neopixel LED4 og LED5
-np = 2 # antal af pixels som deler GPIO 26 med LED1, LED4 og LED5, vi styrer LED4 på indeks[0]
-pin_no = 26 # pin tilsluttet to LED4 og LED5, 
-
 # Relæ, sat og tilkoblet på GPIO 12
 relay_pin = 12
 
@@ -120,8 +116,6 @@ while True: #kører programmet i et loop indtil det stoppes. Nødvendigt for at 
             lcd.putstr('Green energi present')
             print(f'CO2: {co2} pr. g/kWh, elpris {elpris:.2f} kr. Der er grøn energi!')
             
-            neop[0] = (0,100,0)
-            neop.write()
             relay.value(1) #relæ tændt
         else: 
             lcd.clear()
@@ -135,8 +129,6 @@ while True: #kører programmet i et loop indtil det stoppes. Nødvendigt for at 
             lcd.putstr('No green energi...')
             print(f'CO2: {co2} pr. g/kWh, elpris {elpris:.2f} kr. Der er ikke grøn energi...')
             
-            neop[0] = (100,0,0)
-            neop.write()
             relay.value(0) #relæ slukket        
     
     sleep(0.1)
