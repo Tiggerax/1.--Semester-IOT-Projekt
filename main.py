@@ -134,7 +134,10 @@ while True:
       
         client.send_telemetry(telemetry) #Sending telemetry  
         sleep(1)                          # send telemetry once every second
-    except KeyboardInterrupt:
+    except Exception as e:
+        print(e)
+        sleep(1)
+      
         print("Disconnected!")
         client.disconnect()               # Disconnecting from ThingsBoard
         sys.exit()                        # Stop program
