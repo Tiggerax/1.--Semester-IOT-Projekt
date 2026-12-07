@@ -44,9 +44,6 @@ haptisk_motor_pin = 14
 haptisk_motor = Pin(haptisk_motor_pin, Pin.OUT)
 
 ultralyd = HCSR04(trigger_pin = 15, echo_pin = 34)
-lcd.putstr('test program')
-sleep(3)
-lcd.clear()
 
 #######################################################
 # KONFIGURATION AF GPS
