@@ -15,7 +15,7 @@ import sys
 import gc
 
 dht11_pin = 13
-dht11 = dht.DHT11(Pin(dht11_pin))
+dht11 = DHT11(Pin(dht11_pin))
 
 lcd = GpioLcd(rs_pin=Pin(27), enable_pin=Pin(25),
               d4_pin=Pin(33), d5_pin=Pin(32), d6_pin=Pin(21), d7_pin=Pin(22),
@@ -25,6 +25,7 @@ i2c_port = 0  # The I2C port number, and thus pins[cite: 2]
 i2c = I2C(i2c_port)
 
 imu = MPU6050(i2c)
+
 ina219_i2c_addr = 0x40  # The INA219 I2C address[cite: 2]
 ina219 = INA219(i2c, ina219_i2c_addr)
 ina219.set_calibration_16V_400mA()
@@ -72,18 +73,24 @@ while True:
         if gc.mem_free() < 2000:          # free memory if below 2000 bytes left
             print("Garbage collected!")
             gc.collect()                  # free memory
+
+        #Measures temperature via the dht11 sensor
+        dht11.measure()
+        dht11_data = {"temperature": dht11.temperature()}
         
+        imu_data = imu.get_values()
         # store telemetry in dictionary
-        telemetry = {"acceleration_x" : imu_data["acceleration x"],
-                     "acceleration_y" : imu_data["acceleration y"],
-                     "acceleration_z" : imu_data["acceleration z"],
-                     "temperature" : dht11_data["temperature °C"],
-                     "gyroscope_x" : imu_data["gyroscope x"],
-                     "gyroscope_y" : imu_data["gyroscope y"],
-                     "gyroscope_z" : imu_data["gyroscope z"],
+        telemetry = {"acceleration_x": imu_data["acceleration x"],
+                     "acceleration_y": imu_data["acceleration y"],
+                     "acceleration_z": imu_data["acceleration z"],
+                     "temperature": dht11_data["temperature"],
+                     "gyroscope_x": imu_data["gyroscope x"],
+                     "gyroscope_y": imu_data["gyroscope y"],
+                     "gyroscope_z": imu_data["gyroscope z"],
                      }
         
         lat_lon = get_lat_lon()
+        # Only sending GPS data if there is valid latitude and longitude 
         print(lat_lon)
         # Only sending GPS data if there is valid latitude and longitude 
         if lat_lon:
@@ -91,7 +98,8 @@ while True:
             telemetry["longitude"] = lat_lon[1]
             telemetry["speed km/t"] = gps.get_speed(1)
             telemetry["compas course"] = gps.get_course()
-            client.send_telemetry(telemetry) #Sending telemetry  
+
+        client.send_telemetry(telemetry) #Sending telemetry  
         sleep(1)                          # send telemetry once every second
     except KeyboardInterrupt:
         print("Disconnected!")
