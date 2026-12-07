@@ -30,6 +30,10 @@ ina219_i2c_addr = 0x40  # The INA219 I2C address[cite: 2]
 ina219 = INA219(i2c, ina219_i2c_addr)
 ina219.set_calibration_16V_400mA()
 
+def get_battery_percentage(voltage):
+    percentage = ((voltage - 3.0) / 1.2) * 100
+    return round(max(0, min(100, percentage)), 1) #round funktionen returnere en float til nærmeste angivet decimal altså round(number, digits), hvor round(percentage, 1)
+
 bremselys_pin = 12
 bremselys = Pin(bremselys_pin, Pin.OUT)
 
@@ -83,7 +87,12 @@ while True:
         telemetry = {"acceleration_x": imu_data["acceleration x"],
                      "acceleration_y": imu_data["acceleration y"],
                      "acceleration_z": imu_data["acceleration z"],
+                     
                      "temperature": dht11_data["temperature"],
+                     
+                     "battery_voltage": battery_voltage,
+                     "battery_percentage": battery_percentage,
+                    
                      "gyroscope_x": imu_data["gyroscope x"],
                      "gyroscope_y": imu_data["gyroscope y"],
                      "gyroscope_z": imu_data["gyroscope z"],
