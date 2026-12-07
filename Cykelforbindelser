@@ -17,11 +17,9 @@ import gc
 dht11_pin = 13
 dht11 = dht.DHT11(Pin(dht11_pin))
 
-
 lcd = GpioLcd(rs_pin=Pin(27), enable_pin=Pin(25),
               d4_pin=Pin(33), d5_pin=Pin(32), d6_pin=Pin(21), d7_pin=Pin(22),
               num_lines=4, num_columns=20)
-
 
 i2c_port = 0  # The I2C port number, and thus pins[cite: 2]
 i2c = I2C(i2c_port)
