@@ -1,6 +1,6 @@
 # Wifi credentials
-SSID = 'EK-PUBLIC'
-PASSWORD = ''
+SSID = '1A1 WAP'
+PASSWORD = 'UbuntuChad1A1'
 
 # Server credentials
 ACCESS_TOKEN = 'p70q2l7hlnhtqcs333pv' #Access token til vores Thingsboard server
