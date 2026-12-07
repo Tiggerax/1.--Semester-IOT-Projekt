@@ -140,7 +140,4 @@ while True: #kører programmet i et loop indtil det stoppes. Nødvendigt for at 
             relay.value(0) #relæ slukket        
     
     sleep(0.1)
-    #loopet kører cirka 10 gange i sekundet.
-    #Som forhindrer processoren i at bruge unødvendige ressourcer
-    #på at gennemløbe programmet konstant.
 
