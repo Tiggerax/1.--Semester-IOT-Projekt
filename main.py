@@ -81,7 +81,7 @@ while True:
         #Measures temperature via the dht11 sensor
         dht11.measure()
         dht11_data = {"temperature": dht11.temperature()}
-        
+      
         imu_data = imu.get_values()
         # store telemetry in dictionary
         telemetry = {"acceleration_x": imu_data["acceleration x"],
@@ -97,6 +97,11 @@ while True:
                      "gyroscope_y": imu_data["gyroscope y"],
                      "gyroscope_z": imu_data["gyroscope z"],
                      }
+        lcd.clear()
+        lcd.move_to(0, 0)
+        lcd.putstr("Temp:", dht11_data["temperature"], "°C", "Battery:", battery_percentage, "%")
+        lcd.move_to(0, 1)
+        lcd.putstr("Fart xyz:", imu_data["acceleration y"], imu_data["acceleration y"], imu_data["acceleration z"], "m/s")
         
         lat_lon = get_lat_lon()
         # Only sending GPS data if there is valid latitude and longitude 
@@ -106,7 +111,8 @@ while True:
             telemetry["longitude"] = lat_lon[1]
             telemetry["speed km/t"] = gps.get_speed(1)
             telemetry["compas course"] = gps.get_course()
-
+        lcd.move_to(0, 2)
+        lcd.putstr("retning:", gps.get_course() 
         client.send_telemetry(telemetry) #Sending telemetry  
         sleep(1)                          # send telemetry once every second
     except KeyboardInterrupt:
