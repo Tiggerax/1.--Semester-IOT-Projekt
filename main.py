@@ -20,9 +20,9 @@ dht11 = DHT11(Pin(dht11_pin))
 lcd = GpioLcd(rs_pin=Pin(27), enable_pin=Pin(25),
               d4_pin=Pin(33), d5_pin=Pin(32), d6_pin=Pin(21), d7_pin=Pin(22),
               num_lines=4, num_columns=20)
-lcd.putstr('test program')
+lcd.putstr('test program ')
 sleep(5)
-
+lcd.putstr('starting')
 i2c_port = 0  # The I2C port number, and thus pins[cite: 2]
 i2c = I2C(i2c_port)
 
@@ -31,6 +31,13 @@ imu = MPU6050(i2c)
 ina219_i2c_addr = 0x40  # The INA219 I2C address[cite: 2]
 ina219 = INA219(i2c, ina219_i2c_addr)
 ina219.set_calibration_16V_400mA()
+
+def get_average_voltage():
+    battery_measure = []
+    for i in range(5):
+        battery_measure.append(ina219.get_bus_voltage())
+    avg_voltage = sum(battery_measure) / len(battery_measure)
+    return avg_voltage
 
 def get_battery_percentage(voltage):
     percentage = ((voltage - 3.0) / 1.2) * 100
@@ -68,8 +75,13 @@ def get_lat_lon():
 
 # Make client object to connect to thingsboard
 client = TBDeviceMqttClient(secrets.SERVER_IP_ADDRESS, access_token = secrets.ACCESS_TOKEN)
+print('trying to connect...')
+lcd.putstr('trying to connect...')
 client.connect() # Connecting to ThingsBoard
 print("connected to thingsboard, starting to send and receive data")
+lcd.putstr('connected')
+sleep(1)
+lcd.clear()
 
 while True:
     try:
@@ -79,10 +91,11 @@ while True:
             print("Garbage collected!")
             gc.collect()                  # free memory
             
-        battery_voltage = ina219.get_bus_voltage() #ina219 læser batteriets voltage
+        battery_voltage = get_average_voltage() #ina219 læser batteriets voltage
         battery_percentage = get_battery_percentage(battery_voltage)
         print("batteri spænding:", battery_voltage)
         print("batteri procent:", battery_percentage)
+        
         #Measures temperature via the dht11 sensor
         dht11.measure()
         temp = dht11.temperature()
@@ -112,12 +125,10 @@ while True:
         print("Acceleration Y:", imu_data["acceleration y"])
         print("Acceleration Z:", imu_data["acceleration z"])
         
-        lcd.clear()
-        lcd.putstr(f"X:{imu_data['acceleration x']:.2f}")
         lcd.move_to(0, 1)
-        lcd.putstr(f"Y:{imu_data['acceleration y']:.2f}")
-        lcd.move_to(0, 2)
-        lcd.putstr(f"Z:{imu_data['acceleration z']:.2f}")
+        lcd.putstr(f"X:{imu_data['acceleration x']:.2f} ")
+        lcd.putstr(f"Y:{imu_data['acceleration y']:.2f} ")
+        lcd.putstr(f"Z:{imu_data['acceleration z']:.2f} ")
         
         lat_lon = get_lat_lon()
         # Only sending GPS data if there is valid latitude and longitude 
@@ -132,9 +143,9 @@ while True:
             print(f"Longitude: {lat_lon[1]}")
             print(f"Speed: {gps.get_speed(1)} km/t")
             print(f"Course: {gps.get_course()}")
-            
+        retning = gps.get_course()
         lcd.move_to(0, 3)
-        lcd.putstr(f"Retn: {gps.get_course():.1f}") 
+        lcd.putstr(f"Retn: {retning:.1f}") 
         
         
         distance = ultralyd.distance_cm()
@@ -154,7 +165,7 @@ while True:
     except Exception as e:
         print(e)
         sleep(1)
-      
+        lcd.putstr(f'fejl: {e}')
         print("Disconnected!")
         client.disconnect()               # Disconnecting from ThingsBoard
         sys.exit()                        # Stop program
