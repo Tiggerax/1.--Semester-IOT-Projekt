@@ -36,9 +36,6 @@ def get_battery_percentage(voltage):
     percentage = ((voltage - 3.0) / 1.2) * 100
     return round(max(0, min(100, percentage)), 1) #round funktionen returnere en float til nærmeste angivet decimal altså round(number, digits), hvor round(percentage, 1)
 
-battery_voltage = ina219.get_bus_voltage() #ina219 læser batteriets voltage
-battery_percentage = get_battery_percentage(battery_voltage)
-
 bremselys_pin = 12
 bremselys = Pin(bremselys_pin, Pin.OUT)
 
@@ -81,15 +78,20 @@ while True:
         if gc.mem_free() < 2000:          # free memory if below 2000 bytes left
             print("Garbage collected!")
             gc.collect()                  # free memory
-
+            
+        battery_voltage = ina219.get_bus_voltage() #ina219 læser batteriets voltage
+        battery_percentage = get_battery_percentage(battery_voltage)
+        print("batteri spænding:", battery_voltage)
+        print("batteri procent:", battery_percentage)
         #Measures temperature via the dht11 sensor
         dht11.measure()
+        temp = dht11.temperature()
         dht11_data = {"temperature": dht11.temperature()}
         print('Temperatur: %3d °C' % temp)
 
         lcd.clear()
         lcd.move_to(0, 0)
-        lcd.putstr("Temp:", dht11_data["temperature"], "°C", "Battery:", battery_percentage, "%")
+        lcd.putstr(f"T:{dht11_data['temperature']}C B:{battery_percentage}%")
       
         imu_data = imu.get_values()
         # store telemetry in dictionary
@@ -106,8 +108,16 @@ while True:
                      "gyroscope_y": imu_data["gyroscope y"],
                      "gyroscope_z": imu_data["gyroscope z"],
                      }
+        print("Acceleration X:", imu_data["acceleration x"])
+        print("Acceleration Y:", imu_data["acceleration y"])
+        print("Acceleration Z:", imu_data["acceleration z"])
+        
+        lcd.clear()
+        lcd.putstr(f"X:{imu_data['acceleration x']:.2f}")
         lcd.move_to(0, 1)
-        lcd.putstr("Fart xyz:", imu_data["acceleration y"], imu_data["acceleration y"], imu_data["acceleration z"], "m/s")
+        lcd.putstr(f"Y:{imu_data['acceleration y']:.2f}")
+        lcd.move_to(0, 2)
+        lcd.putstr(f"Z:{imu_data['acceleration z']:.2f}")
         
         lat_lon = get_lat_lon()
         # Only sending GPS data if there is valid latitude and longitude 
@@ -117,11 +127,18 @@ while True:
             telemetry["longitude"] = lat_lon[1]
             telemetry["speed km/t"] = gps.get_speed(1)
             telemetry["compas course"] = gps.get_course()
-        lcd.move_to(0, 2)
-        lcd.putstr("retning:", gps.get_course() 
+            
+            print(f"Latitude: {lat_lon[0]}")
+            print(f"Longitude: {lat_lon[1]}")
+            print(f"Speed: {gps.get_speed(1)} km/t")
+            print(f"Course: {gps.get_course()}")
+            
+        lcd.move_to(0, 3)
+        lcd.putstr(f"Retn: {gps.get_course():.1f}") 
+        
+        
         distance = ultralyd.distance_cm()
-      
-        print(f'{distance} m')
+        print(f'{distance} cm')
         current = ina219.get_current()  # Get the current value
         print(str(current) + " mA")
         bremselys.on()
