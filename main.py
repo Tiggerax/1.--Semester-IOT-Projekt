@@ -73,12 +73,35 @@ def get_lat_lon():
     else:
         return False
 
+# the handler callback that gets called when there is a RPC request from the server
+def handler(req_id, method, params):
+    """handler callback to recieve RPC from server """
+     # handler signature is callback(req_id, method, params)
+    print(f'Response {req_id}: {method}, params {params}')
+    print(params, "params type:", type(params))
+    try:
+        # check if the method is "toggle_led1" (needs to be configured on thingsboard dashboard)
+        if method == "toggle_led1":
+            # check if the value is is "led1 on"
+            if params == True:
+                print("led1 on")
+            else:
+                print("led1 off")
+        # check if command is send from RPC remote shell widget   
+        if method == "sendCommand":
+            print(params.get("command"))
+
+    except TypeError as e:
+        print(e)
+
 # Make client object to connect to thingsboard
 client = TBDeviceMqttClient(secrets.SERVER_IP_ADDRESS, access_token = secrets.ACCESS_TOKEN)
 print('trying to connect...')
 lcd.putstr('trying to connect...')
 client.connect() # Connecting to ThingsBoard
 print("connected to thingsboard, starting to send and receive data")
+#callback to get server RPC requests
+client.set_server_side_rpc_request_handler(handler)
 lcd.putstr('connected')
 sleep(1)
 lcd.clear()
@@ -160,7 +183,10 @@ while True:
         sleep(1)
         lcd.clear()
       
-        client.send_telemetry(telemetry) #Sending telemetry  
+        client.send_telemetry(telemetry) #Sending telemetry
+
+         # Checking for incoming subscriptions or RPC call requests (non-blocking)
+        client.check_msg()
         sleep(1)                          # send telemetry once every second
     except Exception as e:
         print(e)
