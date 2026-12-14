@@ -1,47 +1,37 @@
+import requests
+import gc
 from uthingsboard.client import TBDeviceMqttClient
 from machine import Pin, reset, UART, I2C
 from gps_simple import GPS_SIMPLE
 from time import ticks_ms, sleep
 from ina219_lib import INA219
-from neopixel import NeoPixel
 from gpio_lcd import GpioLcd
 from mpu6050 import MPU6050
 from hcsr04 import HCSR04
 from dht import DHT11
-import requests
 import network
 import secrets
 import sys
-import gc
-
-dht11_pin = 13
-dht11 = DHT11(Pin(dht11_pin))
-
+##################################################################### opsætning af Pin objekter
 lcd = GpioLcd(rs_pin=Pin(27), enable_pin=Pin(25),
               d4_pin=Pin(33), d5_pin=Pin(32), d6_pin=Pin(21), d7_pin=Pin(22),
               num_lines=4, num_columns=20)
 lcd.putstr('test program ')
 sleep(5)
+lcd.clear()
 lcd.putstr('starting')
-i2c_port = 0  # The I2C port number, and thus pins[cite: 2]
+
+i2c_port = 0  # The I2C port number, and thus pins
 i2c = I2C(i2c_port)
+
+dht11_pin = 13
+dht11 = DHT11(Pin(dht11_pin))
 
 imu = MPU6050(i2c)
 
-ina219_i2c_addr = 0x40  # The INA219 I2C address[cite: 2]
+ina219_i2c_addr = 0x40  # The INA219 I2C address
 ina219 = INA219(i2c, ina219_i2c_addr)
 ina219.set_calibration_16V_400mA()
-
-def get_average_voltage():
-    battery_measure = []
-    for i in range(5):
-        battery_measure.append(ina219.get_bus_voltage())
-    avg_voltage = sum(battery_measure) / len(battery_measure)
-    return avg_voltage
-
-def get_battery_percentage(voltage):
-    percentage = ((voltage - 3.0) / 1.2) * 100
-    return round(max(0, min(100, percentage)), 1) #round funktionen returnere en float til nærmeste angivet decimal altså round(number, digits), hvor round(percentage, 1)
 
 bremselys_pin = 12
 bremselys = Pin(bremselys_pin, Pin.OUT)
@@ -50,6 +40,84 @@ haptisk_motor_pin = 14
 haptisk_motor = Pin(haptisk_motor_pin, Pin.OUT)
 
 ultralyd = HCSR04(trigger_pin = 15, echo_pin = 34)
+###################################################################################### API setup
+URL = "http://wttr.in/Copenhagen?m&format=%t|%w|%p"
+
+def strip_symbols(string):
+    # Behold kun cifre, punktum og minus: "+6°C" -> 6.0, "↑18km/h" -> 18.0
+    resultat = ""
+    for character in string:
+        if character in "0123456789.-":
+            resultat += character
+    return round(float(resultat), 2)
+
+def get_weather():
+    try:
+        req = '''GET /Copenhagen?m&format=%t|%w|%p HTTP/1.1
+Host: wttr.in
+User-Agent: curl/8.21.0
+Accept: */*
+Content-Length: 12
+Content-Type: application/x-www-form-urlencoded
+
+'''
+        print('[+] Connected to WiFi', wlan.ifconfig())
+        addr_info = socket.getaddrinfo('wttr.in', 80)
+        addr = addr_info[0][-1]
+
+        s = socket.socket()
+        print('[+] Connecting to',addr)
+        s.connect(addr)
+        req_text = req.replace('\n','\r\n')
+        s.send(req_text.encode('utf-8'))
+        print('[+] Request send. Waiting for data')
+        data = b''
+        while True:
+            newdata = s.recv(1024)
+            print(newdata, end='')
+            data += newdata # Adjust buffer size as needed
+            if not newdata:
+                break
+        print(data.decode('utf-8'), end="")
+        s.close()
+        tekst = data.decode('utf-8').split('\n')[-1]
+        temperatur, wind, rain = tekst.strip().split("|")
+        return {
+            "temperatur": strip_symbols(temperatur),
+            "wind_speed": strip_symbols(wind) / (3600/1000),   # km/h -> m/s
+            "rain": strip_symbols(rain),      # mm
+        }
+    except Exception as e:
+        print("Vejrfejl:", e)
+        return {}
+    finally:
+        gc.collect()
+
+def cykel_besked(w):
+    temp = w.get("temperatur", 10.0) #temp, bliver sat til 10 hvis data ikke kan hentes
+    vind = w.get("wind_speed", 0.0) #vind, bliver sat til 0 hvis data ikke kan hentes
+    regn = w.get("rain", 0.0) #regn, bliver sat tl 0 hvis data ikke kan hentes
+    if vind >= 10: #dmi vurdere vindstod over 14m/s og vind over 10 kan være farlige forhold at cykle i
+        vejr_msg = f"Farligt at cykle: vind {vind:.1f} m/s"
+    elif temp <= 0.5 and regn > 0:
+        vejr_msg = f"Glat foere-risiko: {temp:.1f} C og nedboer ({regn:.1f} mm)."
+    else:
+        vejr_msg = f"Fine cykel-forhold: {temp:.1f} C og vind {vind:.1f} m/s."
+    return vejr_msg
+
+
+#####################################################################################
+def get_average_voltage():
+    battery_measure = []
+    for i in range(64):
+        battery_measure.append(ina219.get_bus_voltage())
+    avg_voltage = sum(battery_measure) / len(battery_measure)
+    return avg_voltage
+
+def get_battery_percentage(voltage):
+    percentage = ((voltage - 3.0) / 1.2) * 100
+    return round(max(0, min(100, percentage)), 1) #round funktionen returnere en float til nærmeste angivet decimal altså round(number, digits), hvor round(percentage, 1)
+
 sleep(3)
 lcd.clear()
 
@@ -73,6 +141,93 @@ def get_lat_lon():
     else:
         return False
 
+print(gc.mem_free())
+vejr_data = get_weather()
+print(vejr_data)
+sleep(2)
+vejr_data = get_weather()
+print(vejr_data)
+sleep(2)
+vejr_data = get_weather()
+print(vejr_data)
+sleep(2)
+vejr_data = get_weather()
+print(vejr_data)
+lcd.putstr(f'{cykel_besked(vejr_data)}')
+sleep(10)
+# Make client object to connect to thingsboard
+client = TBDeviceMqttClient(secrets.SERVER_IP_ADDRESS, access_token = secrets.ACCESS_TOKEN)
+
+# ---------------- ALARM ----------------
+gps_interval_ms = 10_000  # position sendes hvert 10. sekund efter udløsning
+blink_ms       = 250      # blink/bip-hastighed
+move_threshold = 0.3      # følsomhed - justér ved test (print acc_forskel_absolut)
+
+alarm_active = False
+alarm_triggered = False
+last_acc = None
+last_gps_send = 0
+last_blink = 0
+blink_state = False
+
+def alarm_outputs(state):
+    bremselys.value(state)
+    buzzer.value(state)
+
+def alarm_on():
+    global alarm_active, alarm_triggered, last_acc
+    alarm_active = True
+    alarm_triggered = False
+    last_acc = None
+    alarm_outputs(0)
+    client.send_telemetry({"alarm_active": True, "alarm_triggered": False})
+    print("Alarm aktiveret")
+
+def alarm_off():
+    global alarm_active, alarm_triggered, last_acc
+    alarm_active = False
+    alarm_triggered = False
+    last_acc = None
+    alarm_outputs(0)
+    client.send_telemetry({"alarm_active": False, "alarm_triggered": False})
+    print("Alarm deaktiveret")
+
+def alarm_update(imu_data):
+    """Kaldes hurtigt i hovedloopet."""
+    global alarm_triggered, last_acc, last_gps_send, last_blink, blink_state
+    if alarm_active:
+        now = ticks_ms()
+        acc = (imu_data["acceleration x"],
+           imu_data["acceleration y"],
+           imu_data["acceleration z"])
+
+    # Bevægelsesdetektering: ændring i acceleration siden sidste måling
+        if not alarm_triggered and last_acc is not None:
+            acc_forskel_absolut = 0
+            for i in range(3):
+                acc_forskel_absolut += abs(acc[i] - last_acc[i])
+            if acc_forskel_absolut > move_threshold:
+                alarm_triggered = True
+                last_gps_send = now - GPS_INTERVAL_MS   # send position med det samme
+                client.send_telemetry({"alarm_active": True,
+                                   "alarm_triggered": True,
+                                   "alarm_message": "Cyklen er i bevaegelse!"})
+                print("ALARM UDLOEST!")
+        last_acc = acc
+
+        if alarm_triggered:
+            # blink lys + buzzer uden sleep
+            if ticks_diff(now, last_blink) >= BLINK_MS:
+                last_blink = now
+                blink_state = not blink_state
+                alarm_outputs(blink_state)
+            # position hvert 10. sekund
+            if ticks_diff(now, last_gps_send) >= GPS_INTERVAL_MS:
+                last_gps_send = now
+                pos = get_lat_lon()
+                if pos:
+                    client.send_telemetry({"latitude": pos[0], "longitude": pos[1]})
+
 # the handler callback that gets called when there is a RPC request from the server
 def handler(req_id, method, params):
     """handler callback to recieve RPC from server """
@@ -81,12 +236,12 @@ def handler(req_id, method, params):
     print(params, "params type:", type(params))
     try:
         # check if the method is "toggle_led1" (needs to be configured on thingsboard dashboard)
-        if method == "toggle_led1":
+        if method == "toggle_alarm":
             # check if the value is is "led1 on"
             if params == True:
-                print("led1 on")
+                alarm_on()
             else:
-                print("led1 off")
+                alarm_off()
         # check if command is send from RPC remote shell widget   
         if method == "sendCommand":
             print(params.get("command"))
@@ -94,17 +249,14 @@ def handler(req_id, method, params):
     except TypeError as e:
         print(e)
 
-# Make client object to connect to thingsboard
-client = TBDeviceMqttClient(secrets.SERVER_IP_ADDRESS, access_token = secrets.ACCESS_TOKEN)
-print('trying to connect...')
 lcd.putstr('trying to connect...')
+gc.collect()
 client.connect() # Connecting to ThingsBoard
-print("connected to thingsboard, starting to send and receive data")
-#callback to get server RPC requests
-client.set_server_side_rpc_request_handler(handler)
 lcd.putstr('connected')
 sleep(1)
 lcd.clear()
+client.set_server_side_rpc_request_handler(handler)
+#######################
 
 while True:
     try:
@@ -127,7 +279,7 @@ while True:
 
         lcd.clear()
         lcd.move_to(0, 0)
-        lcd.putstr(f"T:{dht11_data['temperature']}C B:{battery_percentage}%")
+        lcd.putstr(f"T:{dht11_data['temperature']}C B:{battery_percentage}% {ina219.get_current():.2f}mA")
       
         imu_data = imu.get_values()
         # store telemetry in dictionary
@@ -182,12 +334,8 @@ while True:
         haptisk_motor.off()
         sleep(1)
         lcd.clear()
-      
-        client.send_telemetry(telemetry) #Sending telemetry
-
-         # Checking for incoming subscriptions or RPC call requests (non-blocking)
-        client.check_msg()
-        sleep(1)                          # send telemetry once every second
+        client.send_telemetry(telemetry) #Sending telemetry  
+        sleep(1)
     except Exception as e:
         print(e)
         sleep(1)
