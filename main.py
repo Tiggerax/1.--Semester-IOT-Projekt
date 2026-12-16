@@ -1,9 +1,9 @@
-import requests
+#import requests
 import gc
 from uthingsboard.client import TBDeviceMqttClient
-from machine import Pin, reset, UART, I2C
+from machine import Pin, reset, UART, I2C, PWM
 from gps_simple import GPS_SIMPLE
-from time import ticks_ms, sleep
+from time import ticks_ms, sleep, ticks_diff
 from ina219_lib import INA219
 from gpio_lcd import GpioLcd
 from mpu6050 import MPU6050
@@ -12,10 +12,15 @@ from dht import DHT11
 import network
 import secrets
 import sys
+import socket
 ##################################################################### opsætning af Pin objekter
 lcd = GpioLcd(rs_pin=Pin(27), enable_pin=Pin(25),
               d4_pin=Pin(33), d5_pin=Pin(32), d6_pin=Pin(21), d7_pin=Pin(22),
               num_lines=4, num_columns=20)
+
+haptisk_motor_pin = 14
+haptisk_motor = Pin(haptisk_motor_pin, Pin.OUT)
+
 lcd.putstr('test program ')
 sleep(5)
 lcd.clear()
@@ -27,17 +32,16 @@ i2c = I2C(i2c_port)
 dht11_pin = 13
 dht11 = DHT11(Pin(dht11_pin))
 
-imu = MPU6050(i2c)
+imu = MPU6050(i2c) 
 
 ina219_i2c_addr = 0x40  # The INA219 I2C address
 ina219 = INA219(i2c, ina219_i2c_addr)
-ina219.set_calibration_16V_400mA()
+ina219.set_calibration_32V_2A()
 
 bremselys_pin = 12
 bremselys = Pin(bremselys_pin, Pin.OUT)
 
-haptisk_motor_pin = 14
-haptisk_motor = Pin(haptisk_motor_pin, Pin.OUT)
+buzzer = PWM(Pin(4, Pin.OUT), duty=0)
 
 ultralyd = HCSR04(trigger_pin = 15, echo_pin = 34)
 ###################################################################################### API setup
@@ -52,6 +56,7 @@ def strip_symbols(string):
     return round(float(resultat), 2)
 
 def get_weather():
+    gc.collect()
     try:
         req = '''GET /Copenhagen?m&format=%t|%w|%p HTTP/1.1
 Host: wttr.in
@@ -109,17 +114,24 @@ def cykel_besked(w):
 #####################################################################################
 def get_average_voltage():
     battery_measure = []
-    for i in range(64):
+    for i in range(128):
         battery_measure.append(ina219.get_bus_voltage())
     avg_voltage = sum(battery_measure) / len(battery_measure)
     return avg_voltage
 
 def get_battery_percentage(voltage):
-    percentage = ((voltage - 3.0) / 1.2) * 100
+    percentage = ((voltage - 3.0 + 0.3) / 1.2) * 100
     return round(max(0, min(100, percentage)), 1) #round funktionen returnere en float til nærmeste angivet decimal altså round(number, digits), hvor round(percentage, 1)
 
-sleep(3)
-lcd.clear()
+
+#############################################3
+def vibration_efter_afstand(afstand):
+    if afstand > 80 or afstand == 0.0:
+        haptisk_motor.off()                            # langt væk: slukket
+    elif afstand > 40:
+        haptisk_motor.value((ticks_ms() // 50) % 2)   #medium afstand: puls   (// 100 gør så hver 100ms bliver der talt en op aka 100=1 200=2 300=3) (%2 laver tænd/slukket så 1=1 2=0 3=1 osv)
+    else:
+        haptisk_motor.on()                             # tæt på: konstant
 
 #######################################################
 # KONFIGURATION AF GPS
@@ -141,27 +153,25 @@ def get_lat_lon():
     else:
         return False
 
-print(gc.mem_free())
+sleep(5)
+lcd.clear()
+gc.collect()
 vejr_data = get_weather()
-print(vejr_data)
-sleep(2)
-vejr_data = get_weather()
-print(vejr_data)
-sleep(2)
-vejr_data = get_weather()
-print(vejr_data)
-sleep(2)
-vejr_data = get_weather()
-print(vejr_data)
-lcd.putstr(f'{cykel_besked(vejr_data)}')
+lcd.putstr(f'1: {cykel_besked(vejr_data)}')
 sleep(10)
+gc.collect()
+lcd.clear()
+
 # Make client object to connect to thingsboard
 client = TBDeviceMqttClient(secrets.SERVER_IP_ADDRESS, access_token = secrets.ACCESS_TOKEN)
 
 # ---------------- ALARM ----------------
-gps_interval_ms = 10_000  # position sendes hvert 10. sekund efter udløsning
+gps_interval_ms = 10000  # position sendes hvert 10. sekund efter udløsning
 blink_ms       = 250      # blink/bip-hastighed
-move_threshold = 0.3      # følsomhed - justér ved test (print acc_forskel_absolut)
+move_threshold = 5000      # følsomhed  
+still_time_ms = 180000
+stilstand_start = ticks_ms()
+
 
 alarm_active = False
 alarm_triggered = False
@@ -169,10 +179,11 @@ last_acc = None
 last_gps_send = 0
 last_blink = 0
 blink_state = False
+stilstand_last_acc = None 
 
 def alarm_outputs(state):
     bremselys.value(state)
-    buzzer.value(state)
+    buzzer.duty(512 if state else 0)
 
 def alarm_on():
     global alarm_active, alarm_triggered, last_acc
@@ -217,17 +228,38 @@ def alarm_update(imu_data):
 
         if alarm_triggered:
             # blink lys + buzzer uden sleep
-            if ticks_diff(now, last_blink) >= BLINK_MS:
+            if ticks_diff(now, last_blink) >= blink_ms:
                 last_blink = now
                 blink_state = not blink_state
                 alarm_outputs(blink_state)
             # position hvert 10. sekund
-            if ticks_diff(now, last_gps_send) >= GPS_INTERVAL_MS:
+            if ticks_diff(now, last_gps_send) >= gps_interval_ms:
                 last_gps_send = now
                 pos = get_lat_lon()
                 if pos:
                     client.send_telemetry({"latitude": pos[0], "longitude": pos[1]})
 
+def tjek_stilstand(imu_data):
+    global stilstand_start, stilstand_last_acc
+    if alarm_active:
+        return
+    
+    acc = (imu_data["acceleration x"],
+           imu_data["acceleration y"],
+           imu_data["acceleration z"])
+    if stilstand_last_acc is not None:
+        acc_forskel_absolut = 0
+        for i in range(3):
+            acc_forskel_absolut += abs(acc[i] - stilstand_last_acc[i])
+        if acc_forskel_absolut > move_threshold:
+            stilstand_start = ticks_ms()
+    stilstand_last_acc = acc
+
+    # Har cyklen stået stille længe nok? Så tænd alarmen
+    if ticks_diff(ticks_ms(), stilstand_start) >= still_time_ms:
+        print("Cyklen har staaet stille i 3 min - alarm taendes")
+        alarm_on()
+    
 # the handler callback that gets called when there is a RPC request from the server
 def handler(req_id, method, params):
     """handler callback to recieve RPC from server """
@@ -257,89 +289,77 @@ sleep(1)
 lcd.clear()
 client.set_server_side_rpc_request_handler(handler)
 #######################
+nonblocking_delay = 50
+start_time = ticks_ms()
 
 while True:
     try:
-        print(f"free memory: {gc.mem_free()}") # monitor memory left
-        
+        client.check_msg()                    # modtager toggle_alarm fra ThingsBoard
+        imu_data = imu.get_values()
+        alarm_update(imu_data)                # din eksisterende alarm
+        tjek_stilstand(imu_data)              # den nye
         if gc.mem_free() < 2000:          # free memory if below 2000 bytes left
             print("Garbage collected!")
             gc.collect()                  # free memory
+        if ticks_ms() - start_time > nonblocking_delay:
+            battery_voltage = get_average_voltage() #ina219 læser batteriets voltage
+            battery_percentage = get_battery_percentage(battery_voltage)
+            distance = ultralyd.distance_cm()
+            vibration_efter_afstand(distance)
             
-        battery_voltage = get_average_voltage() #ina219 læser batteriets voltage
-        battery_percentage = get_battery_percentage(battery_voltage)
-        print("batteri spænding:", battery_voltage)
-        print("batteri procent:", battery_percentage)
+            if not alarm_triggered:
+                if imu_data["acceleration y"] <= -6000 or imu_data["acceleration y"] >= 6000:
+                    bremselys.on()
+                else:
+                    bremselys.off()
         
-        #Measures temperature via the dht11 sensor
-        dht11.measure()
-        temp = dht11.temperature()
-        dht11_data = {"temperature": dht11.temperature()}
-        print('Temperatur: %3d °C' % temp)
+            #print("batteri spænding:", battery_voltage)
+            #print("batteri procent:", battery_percentage)
+        
+            #Measures temperature via the dht11 sensor
+            dht11.measure()
+            temp = dht11.temperature()
+            dht11_data = {"temperature": temp}
+            #print('Temperatur: %3d °C' % temp)
 
-        lcd.clear()
-        lcd.move_to(0, 0)
-        lcd.putstr(f"T:{dht11_data['temperature']}C B:{battery_percentage}% {ina219.get_current():.2f}mA")
+            lcd.clear()
+            lcd.move_to(0, 0)
+            lcd.putstr(f"T:{dht11_data['temperature']}C B:{battery_percentage}% {ina219.get_current():.2f}mA")
       
-        imu_data = imu.get_values()
-        # store telemetry in dictionary
-        telemetry = {"acceleration_x": imu_data["acceleration x"],
-                     "acceleration_y": imu_data["acceleration y"],
-                     "acceleration_z": imu_data["acceleration z"],
+
+            # store telemetry in dictionary
+            telemetry = {"acceleration_x": imu_data["acceleration x"],
+                         "acceleration_y": imu_data["acceleration y"],
+                         "acceleration_z": imu_data["acceleration z"],
                      
-                     "temperature": dht11_data["temperature"],
+                         "temperature": dht11_data["temperature"],
                      
-                     "battery_voltage": battery_voltage,
-                     "battery_percentage": battery_percentage,
+                         "battery_voltage": battery_voltage,
+                         "battery_percentage": battery_percentage,
                     
-                     "gyroscope_x": imu_data["gyroscope x"],
-                     "gyroscope_y": imu_data["gyroscope y"],
-                     "gyroscope_z": imu_data["gyroscope z"],
-                     }
-        print("Acceleration X:", imu_data["acceleration x"])
-        print("Acceleration Y:", imu_data["acceleration y"])
-        print("Acceleration Z:", imu_data["acceleration z"])
-        
-        lcd.move_to(0, 1)
-        lcd.putstr(f"X:{imu_data['acceleration x']:.2f} ")
-        lcd.putstr(f"Y:{imu_data['acceleration y']:.2f} ")
-        lcd.putstr(f"Z:{imu_data['acceleration z']:.2f} ")
-        
-        lat_lon = get_lat_lon()
-        # Only sending GPS data if there is valid latitude and longitude 
-        print(lat_lon)
-        if lat_lon:
-            telemetry["latitude"] = lat_lon[0]
-            telemetry["longitude"] = lat_lon[1]
-            telemetry["speed km/t"] = gps.get_speed(1)
-            telemetry["compas course"] = gps.get_course()
-            
-            print(f"Latitude: {lat_lon[0]}")
-            print(f"Longitude: {lat_lon[1]}")
-            print(f"Speed: {gps.get_speed(1)} km/t")
-            print(f"Course: {gps.get_course()}")
-        retning = gps.get_course()
-        lcd.move_to(0, 3)
-        lcd.putstr(f"Retn: {retning:.1f}") 
-        
-        
-        distance = ultralyd.distance_cm()
-        print(f'{distance} cm')
-        current = ina219.get_current()  # Get the current value
-        print(str(current) + " mA")
-        bremselys.on()
-        haptisk_motor.on()
-        sleep(1)
-        bremselys.off()
-        haptisk_motor.off()
-        sleep(1)
-        lcd.clear()
-        client.send_telemetry(telemetry) #Sending telemetry  
-        sleep(1)
+                         "gyroscope_x": imu_data["gyroscope x"],
+                         "gyroscope_y": imu_data["gyroscope y"],
+                         "gyroscope_z": imu_data["gyroscope z"],
+                         }        
+
+            lat_lon = get_lat_lon()
+            # Only sending GPS data if there is valid latitude and longitude 
+            #print(lat_lon)
+            if lat_lon:
+                telemetry["latitude"] = lat_lon[0]
+                telemetry["longitude"] = lat_lon[1]
+                telemetry["speed km/t"] = gps.get_speed(1)
+                telemetry["compas course"] = gps.get_course()
+                lcd.move_to(0, 1)
+                lcd.putstr(f"lat:{lat_lon[0]} ")
+                lcd.putstr(f"lon:{lat_lon[1]} ")
+                lcd.putstr(f"{gps.get_speed(1)} km/H")#find den rigtige
+            retning = gps.get_course()
+            lcd.move_to(0, 3)
+            lcd.putstr(f"Retn: {retning:.1f} dist: {distance}") 
+
+            client.send_telemetry(telemetry) #Sending telemetry  
     except Exception as e:
         print(e)
         sleep(1)
         lcd.putstr(f'fejl: {e}')
-        print("Disconnected!")
-        client.disconnect()               # Disconnecting from ThingsBoard
-        sys.exit()                        # Stop program
