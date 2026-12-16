@@ -195,11 +195,12 @@ def alarm_on():
     print("Alarm aktiveret")
 
 def alarm_off():
-    global alarm_active, alarm_triggered, last_acc
+    global alarm_active, alarm_triggered, last_acc, stilstand_start
     alarm_active = False
     alarm_triggered = False
     last_acc = None
     alarm_outputs(0)
+    stilstand_start = ticks_ms()
     client.send_telemetry({"alarm_active": False, "alarm_triggered": False})
     print("Alarm deaktiveret")
 
@@ -219,7 +220,7 @@ def alarm_update(imu_data):
                 acc_forskel_absolut += abs(acc[i] - last_acc[i])
             if acc_forskel_absolut > move_threshold:
                 alarm_triggered = True
-                last_gps_send = now - GPS_INTERVAL_MS   # send position med det samme
+                last_gps_send = now - gps_interval_ms   # send position med det samme
                 client.send_telemetry({"alarm_active": True,
                                    "alarm_triggered": True,
                                    "alarm_message": "Cyklen er i bevaegelse!"})
@@ -358,7 +359,8 @@ while True:
             lcd.move_to(0, 3)
             lcd.putstr(f"Retn: {retning:.1f} dist: {distance}") 
 
-            client.send_telemetry(telemetry) #Sending telemetry  
+            client.send_telemetry(telemetry) #Sending telemetry
+            start_time = ticks_ms()
     except Exception as e:
         print(e)
         sleep(1)
