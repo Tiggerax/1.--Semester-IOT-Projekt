@@ -66,7 +66,7 @@ Content-Length: 12
 Content-Type: application/x-www-form-urlencoded
 
 '''
-        wlan.ifconfig()
+        
         addr_info = socket.getaddrinfo('wttr.in', 80)
         addr = addr_info[0][-1]
 
@@ -78,11 +78,9 @@ Content-Type: application/x-www-form-urlencoded
         data = b''
         while True:
             newdata = s.recv(1024)
-            print(newdata, end='')
             data += newdata
             if not newdata:
                 break
-        print(data.decode('utf-8'), end="")
         s.close()
         tekst = data.decode('utf-8').split('\n')[-1]
         temperatur, wind, rain = tekst.strip().split("|")
@@ -92,7 +90,7 @@ Content-Type: application/x-www-form-urlencoded
             "rain": strip_symbols(rain),
         }
     except Exception as e:
-        print("Vejrfejl:", e)
+        lcd.putstr(f"Vejrfejl: {e}")
         return {}
     finally:
         gc.collect()
@@ -159,7 +157,6 @@ lcd.clear()
 
 
 client = TBDeviceMqttClient(secrets.SERVER_IP_ADDRESS, access_token = secrets.ACCESS_TOKEN)
-
 
 gps_interval_ms = 10000
 blink_ms       = 250
@@ -248,19 +245,15 @@ def tjek_stilstand(imu_data):
         alarm_on()
     
 def handler(req_id, method, params):
-    print(f'Response {req_id}: {method}, params {params}')
-    print(params, "params type:", type(params))
     try:
         if method == "toggle_alarm":
             if params == True:
                 alarm_on()
             else:
                 alarm_off()  
-        if method == "sendCommand":
-            print(params.get("command"))
-
     except TypeError as e:
-        print(e)
+        lcd.putstr(f"serverfejl: {e}")
+
 
 lcd.putstr('trying to connect...')
 gc.collect()
@@ -282,13 +275,14 @@ while True:
         if gc.mem_free() < 2000:
             gc.collect()
         if ticks_ms() - start_time > nonblocking_delay:
+            start_time = ticks_ms()
             battery_voltage = get_average_voltage() 
             battery_percentage = get_battery_percentage(battery_voltage)
             distance = ultralyd.distance_cm()
             vibration_efter_afstand(distance)
             
             if not alarm_triggered:
-                if imu_data["acceleration y"] <= -6000 or imu_data["acceleration y"] >= 6000:
+                if imu_data["acceleration y"] <= -6000
                     bremselys.on()
                 else:
                     bremselys.off()
@@ -322,14 +316,11 @@ while True:
                 lcd.putstr(f"lat:{lat_lon[0]} ")
                 lcd.putstr(f"lon:{lat_lon[1]} ")
                 lcd.putstr(f"{gps.get_speed(1)} km/H")
-            retning = gps.get_course()
+                retning = gps.get_course()
             lcd.move_to(0, 3)
             lcd.putstr(f"Retn: {retning:.1f} dist: {distance}") 
 
             client.send_telemetry(telemetry)
-            start_time = ticks_ms()
     except Exception as e:
-        print(e)
         sleep(1)
         lcd.putstr(f'fejl: {e}')
-
