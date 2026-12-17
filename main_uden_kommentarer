@@ -282,7 +282,7 @@ while True:
             vibration_efter_afstand(distance)
             
             if not alarm_triggered:
-                if imu_data["acceleration y"] <= -6000
+                if imu_data["acceleration y"] <= -6000:
                     bremselys.on()
                 else:
                     bremselys.off()
@@ -316,7 +316,7 @@ while True:
                 lcd.putstr(f"lat:{lat_lon[0]} ")
                 lcd.putstr(f"lon:{lat_lon[1]} ")
                 lcd.putstr(f"{gps.get_speed(1)} km/H")
-                retning = gps.get_course()
+            retning = gps.get_course()
             lcd.move_to(0, 3)
             lcd.putstr(f"Retn: {retning:.1f} dist: {distance}") 
 
